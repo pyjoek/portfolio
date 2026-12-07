@@ -1,0 +1,100 @@
+
+name: Deploy JIA DIGITALS to Hostinger
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+# Never run two deployments simultaneously
+concurrency:
+  group: hostinger-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_PORT: ${{ secrets.SSH_PORT || '65002' }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SITE_DOMAIN: ${{ secrets.SITE_DOMAIN }}
+
+      REMOTE_DIR: /home/${{ secrets.SSH_USER }}/domains/${{ secrets.SITE_DOMAIN }}/public_html
+
+    steps:
+      # 1. Download repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Install Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # 3. Install dependencies
+      - name: Install dependencies
+        run: npm ci
+
+      # 4. Build application
+      - name: Build application
+        run: npm run build
+
+      # 5. Prepare static website
+      - name: Prepare deployment files
+        run: |
+          mkdir -p deploy
+
+          # Copy generated public assets
+          cp -a .output/public/. deploy/
+
+          # SPA fallback for client-side routing
+          cat > deploy/.htaccess <<'EOF'
+          DirectoryIndex index.html
+
+          <IfModule mod_rewrite.c>
+            RewriteEngine On
+            RewriteBase /
+
+            RewriteCond %{REQUEST_FILENAME} -f [OR]
+            RewriteCond %{REQUEST_FILENAME} -d
+            RewriteRule ^ - [L]
+
+            RewriteRule ^ index.html [L]
+          </IfModule>
+          EOF
+
+          echo "Deployment contents:"
+          find deploy -maxdepth 2 -type f | head -100
+
+      # 6. Configure SSH
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          ssh-keyscan -p "$SSH_PORT" "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      # 7. Upload to Hostinger
+      - name: Deploy to Hostinger
+        run: |
+          rsync -az \
+            --no-owner \
+            --no-group \
+            --delete \
+            -e "ssh -p $SSH_PORT -i ~/.ssh/id_ed25519" \
+            deploy/ \
+            "$SSH_USER@$SSH_HOST:$REMOTE_DIR/"
+
+      # 8. Finish
+      - name: Deployment complete
+        run: |
+          echo "JIA DIGITALS deployed successfully!"
+          echo "Domain: $SITE_DOMAIN"
