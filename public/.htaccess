@@ -1,0 +1,18 @@
+# JIA Digital – Apache config for shared hosting
+
+DirectoryIndex index.php
+
+# Protect sensitive areas
+RewriteEngine On
+
+# Block access to parent folders
+RewriteRule ^(config|app|views|storage|bootstrap\.php) - [F,L]
+
+# Optional: force HTTPS (uncomment if your host supports it)
+# RewriteCond %{HTTPS} off
+# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# Deny access to hidden files
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
